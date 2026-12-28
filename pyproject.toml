@@ -1,0 +1,21 @@
+[project]
+name = "mjcreep"
+version = "0.1.0"
+description = "Predict how fast a held object creeps in MuJoCo, without time stepping."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = ["mujoco>=3.3", "numpy"]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
