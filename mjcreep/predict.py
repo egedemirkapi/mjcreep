@@ -34,16 +34,24 @@ class CreepPrediction:
             friction loss rows. Above 1 something slides outright.
         unresisted_load: Part of the load that neither friction nor a constraint
             resists, relative to the whole load. Above zero something falls.
+        normal_sensitivity: Relative change of the result when nearly parallel
+            contact normals are treated as parallel. A large value means the
+            number depends on very small tilts and should not be trusted.
     """
 
     qvel: np.ndarray
     cone_usage: float
     unresisted_load: float
+    normal_sensitivity: float
 
     @property
     def is_creeping(self) -> bool:
-        """Whether everything is held, so that the prediction applies."""
-        return self.cone_usage <= 1.0 and self.unresisted_load < 1e-8
+        """Whether everything is held and the result can be relied on."""
+        return (
+            self.cone_usage <= 1.0
+            and self.unresisted_load < 1e-8
+            and self.normal_sensitivity < 0.05
+        )
 
 
 def predict_creep(
@@ -126,23 +134,14 @@ def predict_creep(
         + viscous @ data.qvel
     )
 
-    # Velocities that change no penetration and no other position residual.
-    if len(constraints):
-        _, sing, vt = np.linalg.svd(constraints)
-        rank = int(np.sum(sing > 1e-6 * sing[0]))
-        free = vt[rank:].T
-    else:
-        free = np.eye(model.nv)
-    reduced = free.T @ damping @ free
-    particular = np.zeros(model.nv)
-    if normal_velocity is not None and len(constraints):
-        target = constraints @ normal_velocity
-        particular = np.linalg.pinv(constraints, rcond=1e-6) @ target
-    reduced_load = free.T @ (load - damping @ particular)
-    solution = np.linalg.lstsq(reduced, reduced_load, rcond=1e-12)[0]
-    qvel = particular + free @ solution
+    qvel, residual = _solve(damping, load, constraints, normal_velocity, 1e-6)
+    # Solve again, treating normals that differ by under about half a degree as
+    # parallel. A different answer means it hangs on tilts that small.
+    loose, _ = _solve(damping, load, constraints, normal_velocity, 1e-2)
+    change = float(np.linalg.norm(loose - qvel))
+    sensitivity = _ratio(change, float(np.linalg.norm(qvel)))
     scale = max(float(np.linalg.norm(load)), 1e-12)
-    unresisted = float(np.linalg.norm(reduced @ solution - reduced_load)) / scale
+    unresisted = residual / scale
 
     force = np.zeros(data.nefc)
     force[damper] = -gain * (friction @ qvel)
@@ -155,7 +154,34 @@ def predict_creep(
             usage = max(usage, _ratio(np.linalg.norm(scaled), data.efc_force[row]))
     for row in np.flatnonzero(friction_loss):
         usage = max(usage, _ratio(abs(force[row]), data.efc_frictionloss[row]))
-    return CreepPrediction(qvel, usage, unresisted)
+    return CreepPrediction(qvel, usage, unresisted, sensitivity)
+
+
+def _solve(
+    damping: np.ndarray,
+    load: np.ndarray,
+    constraints: np.ndarray,
+    normal_velocity: np.ndarray | None,
+    tolerance: float,
+) -> tuple[np.ndarray, float]:
+    """Velocity under the constraints, and the norm of the load nothing resists."""
+    nv = len(load)
+    particular = np.zeros(nv)
+    # Velocities that change no penetration and no other position residual.
+    if len(constraints):
+        _, sing, vt = np.linalg.svd(constraints)
+        rank = int(np.sum(sing > tolerance * sing[0]))
+        free = vt[rank:].T
+        if normal_velocity is not None:
+            target = constraints @ normal_velocity
+            particular = np.linalg.pinv(constraints, rcond=tolerance) @ target
+    else:
+        free = np.eye(nv)
+    reduced = free.T @ damping @ free
+    reduced_load = free.T @ (load - damping @ particular)
+    solution = np.linalg.lstsq(reduced, reduced_load, rcond=1e-12)[0]
+    residual = float(np.linalg.norm(reduced @ solution - reduced_load))
+    return particular + free @ solution, residual
 
 
 def _ratio(value: float, limit: float) -> float:

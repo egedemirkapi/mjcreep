@@ -8,8 +8,8 @@ state, without stepping.
 from mjcreep import predict_creep
 
 prediction = predict_creep(model, data)  # data: a settled grasp
-prediction.qvel          # predicted creep, laid out like data.qvel
-prediction.is_creeping   # False if something slides outright or is not held
+prediction.qvel  # predicted creep, laid out like data.qvel
+prediction.is_creeping  # False if something slides outright or is not held
 ```
 
 ## Background and prior work
@@ -41,7 +41,7 @@ constraints. See `mjcreep/predict.py`.
 
 ## Results
 
-MuJoCo 4.2.0, CPU.
+MuJoCo 4.2.0, CPU. See Limits for what differs on 3.8.1.
 
 **Two pads pinching an object** (`experiments/sweep.py`): 19 cases varying
 `impratio`, mass, squeeze, `solref`, timestep, shape and `condim`. Creep from 7.7
@@ -80,6 +80,11 @@ light and a heavy gripper with identical contact settings.
 ## Limits
 
 - Elliptic cones only. No pyramidal cones, no NoSlip.
+- Rigid normals are fragile when contact normals are tilted very slightly. With
+  MuJoCo 3.8.1 the cylinder case of the sweep has normals 0.001 rad from parallel,
+  and the predicted creep is wrong by 98 %. `normal_sensitivity` detects this and
+  `is_creeping` turns False; it does not recover the right value. MuJoCo 4.2.0
+  gives exact normals there and the prediction is right.
 - The grasp must have settled. With a 0.1 ms timestep, one thin-box grasp that was
   still rearranging after 1.5 s was off by more than 90 %; after 12 s it was off
   by 9 %.

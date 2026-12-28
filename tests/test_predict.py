@@ -28,7 +28,7 @@ def settle(xml, seconds=1.0, **fields):
         {},
         {"impratio": 1},
         {"shape": "sphere"},
-        {"shape": "cylinder", "condim": 6},
+        {"shape": "sphere", "condim": 6},
         {"mass": 0.5, "squeeze": 0.001},
         {"timeconst": 0.004, "timestep": 0.0005},
     ],
@@ -39,6 +39,15 @@ def test_pinch_matches_simulation(kwargs):
     predicted = object_velocity(model, data)
     measured = measure_velocity(model, data)
     np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
+
+
+def test_cylinder_is_right_or_reported():
+    # Before MuJoCo 4.x the collider tilts these normals by 0.001 rad.
+    model, data = pinch(shape="cylinder")
+    if predict_creep(model, data).is_creeping:
+        measured = measure_velocity(model, data)
+        predicted = object_velocity(model, data)
+        np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
 
 
 def test_speed_is_inverse_in_impratio():
@@ -130,6 +139,20 @@ def test_load_above_friction_loss_is_reported():
     """
     prediction = predict_creep(*settle(xml, seconds=2.0, qfrc_applied=3.0))
     assert prediction.cone_usage > 1
+    assert not prediction.is_creeping
+
+
+def test_result_hanging_on_tiny_normal_tilts_is_reported():
+    # A ball wedged between two walls that are 0.001 rad from parallel.
+    xml = """
+    <mujoco><option cone="elliptic"/><worldbody>
+      <geom type="plane" pos="-0.099 0 0" zaxis="1 0 0.001" size="1 1 0.1"/>
+      <geom type="plane" pos="0.099 0 0" zaxis="-1 0 0.001" size="1 1 0.1"/>
+      <body><freejoint/><geom size="0.1" mass="0.1"/></body>
+    </worldbody></mujoco>
+    """
+    prediction = predict_creep(*settle(xml, seconds=0.2))
+    assert prediction.normal_sensitivity > 0.05
     assert not prediction.is_creeping
 
 
