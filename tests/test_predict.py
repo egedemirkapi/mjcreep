@@ -41,9 +41,14 @@ def test_pinch_matches_simulation(kwargs):
     np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
 
 
+@pytest.mark.xfail(
+    (3, 10) <= tuple(int(x) for x in mujoco.__version__.split(".")[:2]) <= (3, 12),
+    reason="the cylinder keeps wobbling, so predict_creep does not rely on it",
+    strict=True,
+)
 def test_jittering_tilts_of_a_settled_cylinder():
-    # Before MuJoCo 4.x the collider tilts some of these normals by 0.001 rad,
-    # although the pad faces are flat. The grasp needs 2 s to settle there.
+    # Some MuJoCo versions tilt these normals by 0.001 rad, although the pad faces
+    # are flat. On 3.8 and 3.9 the grasp then needs 2 s to settle.
     model, data = pinch(shape="cylinder", settle=3.0)
     assert predict_creep(model, data).is_creeping
     predicted = object_velocity(model, data)

@@ -5,7 +5,7 @@ description = "Predict how fast a held object creeps in MuJoCo, without time ste
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.10"
-dependencies = ["mujoco>=3.3", "numpy"]
+dependencies = ["mujoco>=3.8", "numpy"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff"]

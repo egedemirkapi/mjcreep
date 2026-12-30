@@ -56,7 +56,10 @@ scenes, any limit from 0.01 to 10 seconds gives the same ball result.
 
 ## Results
 
-CPU, MuJoCo 4.2.0 and 3.8.1.
+CPU, MuJoCo 4.2.0 and 3.8.1. The tests were run on every release from 3.8.0 to
+4.2.0. On 3.10 to 3.12 one of them is an expected failure: a pinched cylinder
+keeps wobbling there, and the prediction for it is marked unreliable. Releases
+before 3.8 are not supported.
 
 **Two pads pinching an object** (`experiments/sweep.py`): 19 cases varying
 `impratio`, mass, squeeze, `solref`, timestep, shape and `condim`, each settled
