@@ -109,6 +109,30 @@ matters.
 | 4.2.0 | 1234 | 0, 0 | 1, 0 |
 | 3.8.1 | 880 | 0, 3 | 0, 6 |
 
+**What the misses on 3.8.1 have in common.** `is_creeping` also passes a result
+that depends on slow modes (`normal_sensitivity` of 0.05 or more) when
+`data.qvel` agrees with it. On 3.8.1, every steady miss in the two experiments
+above came through that second route:
+
+| MuJoCo 3.8.1, steady grasps | sensitivity under 0.05 | 0.05 or more |
+| --- | --- | --- |
+| off-centre, angular wrong (0.5 s mean) | 0 of 819 | 6 of 61 |
+| centred, linear wrong | 0 of 266 | 2 of 39 |
+
+So if a wrong answer costs more than a missing one, also require
+`prediction.normal_sensitivity < 0.05`. It is not a guarantee either: on 4.2.0
+the one linear miss of the rotation experiment passes it. It is not the default,
+because the ball between tilted walls is predicted correctly only through the
+second route.
+
+Three of the angular misses were looked at step by step. Between jerks the
+prediction equals `data.qvel`. But every 20 to 160 steps, for one step, one contact
+point on a pad is replaced by another, and the object gets a jerk in pitch. The
+jerks cancel the predicted pitch rate: in one grasp it is 1.5e-4 rad/s, the
+median over 1 s is 1.4e-4 and the mean is -0.03e-4. Each run of jerks starts
+within a step of such a change. Tighter solver tolerance and no warmstart do not
+remove them. 4.2.0 shows no jerks in these three grasps, and no pitch.
+
 **How long a grasp lasts** (`experiments/holding.py`). `is_creeping` is about one
 instant. The grasps of the two experiments above that are marked reliable were
 simulated for 10 more seconds, and grouped by how far the predicted speed would

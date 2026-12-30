@@ -5,7 +5,9 @@ contact settings (impratio, solref, condim), tilted gravity and settling time.
 Linear and angular velocity are compared separately. The prediction is the
 velocity at one instant, so it is compared with the mean over 0.02 s and also
 over 0.5 s, in which a turning object can change its velocity. A grasp counts as
-steady as in reliability.py, over linear and angular velocity.
+steady as in reliability.py, over linear and angular velocity. The errors are
+also counted for the grasps that do not depend on slow modes
+(``normal_sensitivity`` under 5 %).
 
 Usage: python experiments/rotation.py
 """
@@ -40,8 +42,10 @@ def random_grasp(rng: np.random.Generator, index: int) -> dict:
 
 def main() -> None:
     rng = np.random.default_rng(SEED)
-    steady_reliable = 0
-    wrong = {window: [0, 0] for window in WINDOWS}  # linear, angular
+    # Grasps, then linear and angular errors per window; all and insensitive only.
+    groups = ("marked reliable", "also normal_sensitivity < 0.05")
+    count = {group: 0 for group in groups}
+    wrong = {(group, window): [0, 0] for group in groups for window in WINDOWS}
     for index in range(CASES):
         grasp = random_grasp(rng, index)
         model, data = pinch(**grasp)
@@ -54,25 +58,33 @@ def main() -> None:
         steady = np.linalg.norm(second - first) < 0.02 * np.linalg.norm(first)
         if not (steady and prediction.is_creeping):
             continue
-        steady_reliable += 1
+        member = groups if prediction.normal_sensitivity < 0.05 else groups[:1]
+        for group in member:
+            count[group] += 1
         for window, measured in zip(WINDOWS, (short, first), strict=True):
             linear = float(np.linalg.norm(measured[:3]))
             angular = float(np.linalg.norm(measured[3:]))
             error = np.linalg.norm(predicted[:3] - measured[:3])
-            wrong[window][0] += error > 0.05 * linear
+            linear_wrong = error > 0.05 * linear
+            angular_wrong = False
             # Judge rotation only if it moves a point 12 mm (scaled) from the
             # axis at more than 1 % of the linear speed.
             if angular * 0.012 * grasp["scale"] > 0.01 * linear:
                 error = np.linalg.norm(predicted[3:] - measured[3:])
-                wrong[window][1] += error > 0.05 * angular
+                angular_wrong = error > 0.05 * angular
+            for group in member:
+                wrong[group, window][0] += linear_wrong
+                wrong[group, window][1] += angular_wrong
 
     print(f"MuJoCo {mujoco.__version__}, {CASES} grasps")
-    print(f"steady and marked reliable: {steady_reliable}")
-    for window, (linear, angular) in wrong.items():
-        print(
-            f"mean over {window} s, wrong by over 5 %: "
-            f"{linear} linear, {angular} angular"
-        )
+    for group in groups:
+        print(f"steady, {group}: {count[group]}")
+        for window in WINDOWS:
+            linear, angular = wrong[group, window]
+            print(
+                f"  mean over {window} s, wrong by over 5 %: "
+                f"{linear} linear, {angular} angular"
+            )
 
 
 if __name__ == "__main__":
