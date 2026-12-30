@@ -84,8 +84,8 @@ The 189 % case is a grasp whose contacts vibrate; it is marked unreliable. The
 has a cone usage of 1.37 and is marked unreliable.
 
 **How far `is_creeping` can be trusted** (`experiments/reliability.py`): 900
-random pinch grasps. "Steady" means the simulated velocity repeats over two half
-seconds.
+random pinch grasps, linear velocity only. "Steady" means the simulated velocity
+repeats over two half seconds.
 
 | MuJoCo | marked reliable | wrong by over 5 %, steady | wrong by over 5 %, not steady |
 | --- | --- | --- | --- |
@@ -95,6 +95,19 @@ seconds.
 Far fewer grasps pass on 3.8.1: its multi-contact routine tilts some cylinder
 normals by 0.001 rad, many of those grasps wobble, and there is often no steady
 motion to predict. Do not read `is_creeping` as a guarantee.
+
+**Objects that turn** (`experiments/rotation.py`): 1500 random pinch grasps with
+the centre of mass off the pinch axis, so that gravity also turns the object.
+Sizes range from a quarter to four times the base scene, with random mass,
+`impratio`, `solref`, `condim`, tilted gravity and settling time. The table counts
+grasps that are steady and marked reliable and are wrong by over 5 %. The
+prediction is the velocity at one instant, so the window it is compared over
+matters.
+
+| MuJoCo | steady and reliable | linear, angular wrong, 0.02 s mean | linear, angular wrong, 0.5 s mean |
+| --- | --- | --- | --- |
+| 4.2.0 | 1234 | 0, 0 | 1, 0 |
+| 3.8.1 | 880 | 0, 3 | 0, 6 |
 
 **Gripper mass changes creep** (`experiments/scaling.py`). The pads do not move
 tangentially, so their mass should not matter to a held object. In MuJoCo it does,
@@ -111,6 +124,9 @@ light and a heavy gripper with identical contact settings.
 
 ## Limits
 
+- The velocity is the one at this instant. A turning object changes its own
+  gravity torque, so it drifts: an off-centre object swings slowly like a damped
+  pendulum, and can fall out of the grasp later while `is_creeping` was true.
 - Elliptic cones only. No pyramidal cones, no NoSlip.
 - The one second limit between rigid and slow modes is a fixed choice.
 - The contact stiffness is taken as `K * impedance / R`, ignoring how the
@@ -133,6 +149,7 @@ pip install -e ".[dev]"
 pytest
 python experiments/sweep.py
 python experiments/scaling.py
+python experiments/rotation.py
 python experiments/reliability.py
 python experiments/so_arm100.py path/to/mujoco_menagerie/trs_so_arm100 [timestep]
 python experiments/normal_motion.py path/to/mujoco_menagerie/trs_so_arm100

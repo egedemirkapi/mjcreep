@@ -3,7 +3,7 @@ import numpy as np
 import pytest
 
 from mjcreep import predict_creep
-from mjcreep.scenes import measure_velocity, pinch
+from mjcreep.scenes import measure_twist, measure_velocity, pinch
 
 
 def object_velocity(model, data):
@@ -54,6 +54,23 @@ def test_jittering_tilts_of_a_settled_cylinder():
     predicted = object_velocity(model, data)
     measured = measure_velocity(model, data)
     np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
+
+
+@pytest.mark.parametrize(("shape", "condim"), [("box", 3), ("sphere", 4)])
+@pytest.mark.parametrize("scale", [0.25, 1.0, 4.0])
+def test_off_centre_object_turns_as_predicted(shape, condim, scale):
+    # The sphere is held against turning by torsional friction alone.
+    model, data = pinch(shape=shape, condim=condim, scale=scale, offset=0.5, settle=3.0)
+    prediction = predict_creep(model, data)
+    assert prediction.is_creeping
+    dof = model.joint(model.body("object").jntadr[0]).dofadr[0]
+    predicted = prediction.qvel[dof : dof + 6]
+    # Short window: turning changes the gravity torque, and with it the velocity.
+    measured = measure_twist(model, data, duration=0.02)
+    np.testing.assert_allclose(predicted[:3], measured[:3], rtol=0.01, atol=1e-7)
+    np.testing.assert_allclose(predicted[3:], measured[3:], rtol=0.01, atol=1e-6)
+    # It does turn, far above the tolerance. The rate falls as 1 / size.
+    assert np.linalg.norm(measured[3:]) * scale > 1e-3
 
 
 def test_speed_is_inverse_in_impratio():
