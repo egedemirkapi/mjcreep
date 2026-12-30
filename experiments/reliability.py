@@ -17,7 +17,7 @@ SEEDS = (3, 4, 5)
 CASES_PER_SEED = 300
 
 
-def random_grasp(rng: np.random.Generator, index: int):
+def random_grasp(rng: np.random.Generator, index: int, timestep: float = 0.002):
     shape = "cylinder" if index % 3 else str(rng.choice(["box", "sphere"]))
     settle = float(rng.choice([0.3, 1, 3, 6]))
     model, data = pinch(
@@ -28,6 +28,7 @@ def random_grasp(rng: np.random.Generator, index: int):
         timeconst=float(rng.choice([0.004, 0.01, 0.02, 0.05])),
         pad_mass=float(rng.choice([0.02, 0.2, 2])),
         settle=settle,
+        timestep=timestep,
     )
     if index % 2:
         model.opt.gravity[:] = [0, rng.uniform(-3, 3), -9.81]

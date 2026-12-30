@@ -109,6 +109,29 @@ matters.
 | 4.2.0 | 1234 | 0, 0 | 1, 0 |
 | 3.8.1 | 880 | 0, 3 | 0, 6 |
 
+**How long a grasp lasts** (`experiments/holding.py`). `is_creeping` is about one
+instant. The grasps of the two experiments above that are marked reliable were
+simulated for 10 more seconds, and grouped by how far the predicted speed would
+take the object in that time (lengths divided by the scene scale; the pads reach
+20 mm down from their middle). "Lost" means the object ended up far below the
+pads. Entries are lost / marked reliable.
+
+| MuJoCo, timestep | grasps | under 2 mm | 2 to 10 mm | 10 mm or more |
+| --- | --- | --- | --- | --- |
+| 4.2.0, 0.5 ms | centred | 0 / 445 | 0 / 269 | 41 / 118 |
+| 4.2.0, 0.5 ms | off-centre | 0 / 824 | 1 / 418 | 96 / 196 |
+| 3.8.1, 0.5 ms | centred | 0 / 185 | 0 / 110 | 17 / 42 |
+| 3.8.1, 0.5 ms | off-centre | 0 / 649 | 1 / 313 | 78 / 134 |
+| 4.2.0, 2 ms | centred | 9 / 427 | 6 / 259 | 49 / 114 |
+| 4.2.0, 2 ms | off-centre | 0 / 824 | 4 / 419 | 99 / 189 |
+| 3.8.1, 2 ms | centred | 2 / 179 | 1 / 99 | 23 / 43 |
+| 3.8.1, 2 ms | off-centre | 0 / 646 | 4 / 297 | 75 / 126 |
+
+So use the speed, not only the mark: `is_creeping` can be true for a grasp that
+slides off the pads seconds later. At 0.5 ms, grasps predicted to move under
+10 mm were almost never lost. At 2 ms some of them are, so part of the losses
+there depends on the step size. These are these scenes only, not a bound.
+
 **Gripper mass changes creep** (`experiments/scaling.py`). The pads do not move
 tangentially, so their mass should not matter to a held object. In MuJoCo it does,
 because `R` is scaled by the inverse weight of both bodies:
@@ -151,6 +174,7 @@ python experiments/sweep.py
 python experiments/scaling.py
 python experiments/rotation.py
 python experiments/reliability.py
+python experiments/holding.py [timestep]
 python experiments/so_arm100.py path/to/mujoco_menagerie/trs_so_arm100 [timestep]
 python experiments/normal_motion.py path/to/mujoco_menagerie/trs_so_arm100
 ```
