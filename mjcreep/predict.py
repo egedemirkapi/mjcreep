@@ -18,22 +18,31 @@ forces f_N, the velocity solves
 with w the gravity, actuator, spring and applied forces at the current state. A
 position servo needs no special case: at any instant it is a known force.
 
-"N V = 0" is read with a tolerance: contact normals that differ by less than
-about half a degree count as parallel. Across such a small tilt the soft contact
-gives way, so it does not stop the motion. It only pushes, with the force it has
-now, and that is the N' f_N term. In directions where N V = 0 holds exactly the
-term drops out.
+"N V = 0" is only true for directions in which the contacts react quickly. A
+motion V changes the normal forces at the rate N' K N V, where K is the contact
+stiffness, so with friction as the damper the motion settles into equilibrium
+with the normals at the rates lambda of
 
-A result that changes when the tolerance is tightened hangs on small tilts.
-Some colliders report tilts that jitter from step to step, and then there is no
-steady motion to predict. Such a result is only relied on if the state already
-moves that way.
+    N' K N u = lambda D u.
+
+Modes that settle within RELAXATION_TIME are treated as rigid. The others, such
+as sliding between two nearly parallel faces, are still moving: there the
+normals only push, with the force they have now, and that is the N' f_N term. In
+rigid directions the term drops out.
+
+A result that changes when every contact normal is taken as rigid hangs on such
+slow modes. Some colliders report tilts that jitter from step to step, and then
+there is no steady motion to predict. Such a result is only relied on if the
+state already moves that way.
 """
 
 from dataclasses import dataclass
 
 import mujoco
 import numpy as np
+
+# Seconds. A motion that the contacts stop faster than this counts as stopped.
+RELAXATION_TIME = 1.0
 
 
 @dataclass(frozen=True)
@@ -46,8 +55,8 @@ class CreepPrediction:
             friction loss rows. From 1 on something slides outright.
         unresisted_load: Part of the load that neither friction nor a constraint
             resists, relative to the whole load. Above zero something falls.
-        normal_sensitivity: Relative change of the result when small tilts
-            between contact normals are taken as exact.
+        normal_sensitivity: Relative change of the result when all contact
+            normals are taken as rigid.
         state_mismatch: Distance of ``data.qvel`` from the prediction, relative
             to the prediction. It only matters if the sensitivity is large.
     """
@@ -147,12 +156,17 @@ def predict_creep(
         + data.qfrc_actuator
         - data.qfrc_bias
         + viscous @ data.qvel
-        # What the normals push with now. It only acts across small tilts.
+        # What the normals push with now. It only acts in slow directions.
         + constraints.T @ data.efc_force[: data.nefc][normal]
     )
 
-    qvel, residual = _solve(damping, load, constraints, normal_velocity, 1e-2)
-    # The same with every reported tilt taken as exact.
+    # Force per metre of penetration: K * impedance / R.
+    k, imp = data.efc_KBIP[: data.nefc, 0], data.efc_KBIP[: data.nefc, 2]
+    stiffness = (k * imp / data.efc_R[: data.nefc])[normal]
+    rigid = _fast_modes(damping, constraints, stiffness)
+
+    qvel, residual = _solve(damping, load, rigid, normal_velocity, 1e-9)
+    # The same with every normal taken as rigid.
     exact, _ = _solve(damping, load, constraints, normal_velocity, 1e-6)
     speed = float(np.linalg.norm(qvel))
     sensitivity = _ratio(float(np.linalg.norm(exact - qvel)), speed)
@@ -172,6 +186,20 @@ def predict_creep(
     for row in np.flatnonzero(friction_loss):
         usage = max(usage, _ratio(abs(force[row]), data.efc_frictionloss[row]))
     return CreepPrediction(qvel, usage, unresisted, sensitivity, mismatch)
+
+
+def _fast_modes(
+    damping: np.ndarray, constraints: np.ndarray, stiffness: np.ndarray
+) -> np.ndarray:
+    """Unit rows r with r @ V = 0 for the modes faster than RELAXATION_TIME."""
+    values, vectors = np.linalg.eigh(damping)
+    # Undamped directions get a tiny damping: any stiffness makes them fast.
+    values = np.maximum(values, 1e-10 * max(values.max(), 1e-12))
+    scale = vectors / np.sqrt(values)  # scale.T @ damping @ scale = identity
+    hessian = constraints.T @ (stiffness[:, None] * constraints)
+    rates, modes = np.linalg.eigh(scale.T @ hessian @ scale)
+    rows = (scale @ modes[:, rates > 1 / RELAXATION_TIME]).T @ hessian
+    return rows / np.linalg.norm(rows, axis=1, keepdims=True)
 
 
 def _solve(

@@ -39,15 +39,20 @@ normals and limits are much stiffer than the motion is fast, so `J_n V = 0`.
 The velocity `V` is then the solution of one small linear system under those
 constraints. See `mjcreep/predict.py`.
 
-`J_n V = 0` is read with a tolerance. Normals that differ by less than about half
-a degree count as parallel, because a soft contact gives way across such a tilt.
-The force the normals push with now (`efc_force`) is part of the load, so the
-tilt still acts on the motion, as a push and not as a wall.
+`J_n V = 0` only holds for directions in which the contacts react quickly. With
+friction as the damper `D` and contact stiffness `K`, a motion settles into
+equilibrium with the normals at the rates of `N' K N u = lambda D u`. Modes that
+settle within one second are treated as rigid. The slower ones, such as sliding
+between two nearly parallel faces, are still moving, and the force the normals
+push with now (`efc_force`) is part of their load.
 
-An earlier version took every reported normal as rigid. That was wrong in two
-ways: a ball between walls 0.001 rad from parallel was predicted to be held,
-while the simulation slides at 2.4 mm/s, and the thin-box arm grasps below were
-off by 13 to 20 %.
+Two earlier versions got this wrong. The first took every normal as rigid: a ball
+between walls 0.001 rad from parallel was predicted to be held while it slid at
+2.4 mm/s. The second ignored tilts below a fixed angle, about 1 degree for two
+contacts: just above it the ball was again predicted to be held, and marked
+reliable, while it was still sliding at 1.9 mm/s after 40 s. With the rates, the
+ball matches the simulation up to the largest tilt tried (0.05 rad). On the test
+scenes, any limit from 0.01 to 10 seconds gives the same ball result.
 
 ## Results
 
@@ -66,15 +71,14 @@ difference relative to the simulated speed.
 
 | box | timestep | simulated um/s | error, 4.2.0 | error, 3.8.1 |
 | --- | --- | --- | --- | --- |
-| 12 mm | 2 ms | 0.26 to 131 | 0.7 to 15 %, one case 64 % | 0.7 to 1.3 % |
-| 12 mm | 0.5 ms | 0.38 to 164 | 1.5 to 2.0 % | 1.5 to 2.1 % |
-| 20 mm | 2 ms | 0.26 to 132 | 0.4 to 1.5 % | 0.5 to 3.0 % |
-| 20 mm | 0.5 ms | 0.13 to 41 | 0.3 to 2.2 %, two cases 97 and 98 % | 0.3 to 10 %, three cases 47 to 111 % |
+| 12 mm | 2 ms | 0.26 to 131 | 0.7 to 15 %, one case 189 % | 0.5 to 1.4 % |
+| 12 mm | 0.5 ms | 0.38 to 164 | 0.2 to 1.2 % | 0.2 to 1.2 % |
+| 20 mm | 2 ms | 0.26 to 132 | 0.4 to 1.5 % | 0.5 to 1.5 % |
+| 20 mm | 0.5 ms | 0.13 to 41 | 0.3 to 1.2 %, one case 82 % | 0.3 to 6.5 % |
 
-The bad cases are grasps that are not at rest: at 2 ms the contacts vibrate, and
-at 0.5 ms some 20 mm grasps are still rearranging (up to 10 contacts). The table
-prints a number for every case, whether or not the prediction is marked reliable.
-One 20 mm case has a cone usage of 1.37 and is marked unreliable.
+The 189 % case is a grasp whose contacts vibrate; it is marked unreliable. The
+82 % case is marked reliable, so the mark can be wrong. One 20 mm case at 2 ms
+has a cone usage of 1.37 and is marked unreliable.
 
 **How far `is_creeping` can be trusted** (`experiments/reliability.py`): 900
 random pinch grasps. "Steady" means the simulated velocity repeats over two half
@@ -82,8 +86,8 @@ seconds.
 
 | MuJoCo | marked reliable | wrong by over 5 %, steady | wrong by over 5 %, not steady |
 | --- | --- | --- | --- |
-| 4.2.0 | 804 | 0 | 17 |
-| 3.8.1 | 327 | 2 | 9 |
+| 4.2.0 | 800 | 0 | 18 |
+| 3.8.1 | 321 | 2 | 8 |
 
 Far fewer grasps pass on 3.8.1: its multi-contact routine tilts some cylinder
 normals by 0.001 rad, many of those grasps wobble, and there is often no steady
@@ -105,9 +109,10 @@ light and a heavy gripper with identical contact settings.
 ## Limits
 
 - Elliptic cones only. No pyramidal cones, no NoSlip.
-- The half-degree tolerance is a fixed choice, not derived from contact stiffness.
-  A larger real tilt is treated as rigid.
-- When the result depends on small tilts (`normal_sensitivity`), it is marked
+- The one second limit between rigid and slow modes is a fixed choice.
+- The contact stiffness is taken as `K * impedance / R`, ignoring how the
+  impedance changes with penetration.
+- When the result depends on slow modes (`normal_sensitivity`), it is marked
   reliable only if `data.qvel` already agrees with it (`state_mismatch`). In that
   case it confirms the state and explains it more than it predicts it.
 - The grasp must have settled. With a 0.1 ms timestep, one thin-box grasp that was

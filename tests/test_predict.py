@@ -163,29 +163,31 @@ def test_load_above_friction_loss_is_reported():
     assert not prediction.is_creeping
 
 
-# A ball wedged between two walls that are 0.001 rad from parallel.
+# A ball between two walls that are slightly off parallel (tilt in radians).
 _WEDGE = """
 <mujoco><option cone="elliptic"/><worldbody>
-  <geom type="plane" pos="-0.099 0 0" zaxis="1 0 0.001" size="1 1 0.1"/>
-  <geom type="plane" pos="0.099 0 0" zaxis="-1 0 0.001" size="1 1 0.1"/>
+  <geom type="plane" pos="-0.099 0 0" zaxis="1 0 {tilt}" size="1 1 0.1"/>
+  <geom type="plane" pos="0.099 0 0" zaxis="-1 0 {tilt}" size="1 1 0.1"/>
   <body name="object"><freejoint/><geom size="0.1" mass="0.1"/></body>
 </worldbody></mujoco>
 """
 
 
-def test_soft_contacts_give_way_across_a_tiny_tilt():
+@pytest.mark.parametrize("tilt", [0.001, 0.012, 0.03, 0.05])
+def test_soft_contacts_give_way_across_a_small_tilt(tilt):
     # Taken as rigid, these walls would hold the ball. In the simulation it slides.
-    model, data = settle(_WEDGE, seconds=0.2)
+    model, data = settle(_WEDGE.format(tilt=tilt), seconds=0.2)
     prediction = predict_creep(model, data)
     assert prediction.is_creeping
     assert prediction.normal_sensitivity > 0.05
     predicted = object_velocity(model, data)
-    measured = measure_velocity(model, data)
+    # The slide dies out over many seconds, so compare over a short window.
+    measured = measure_velocity(model, data, duration=0.02)
     np.testing.assert_allclose(predicted, measured, rtol=0.01, atol=1e-9)
 
 
 def test_tilt_dependent_result_needs_the_state_to_agree():
-    model, data = settle(_WEDGE, seconds=0.2)
+    model, data = settle(_WEDGE.format(tilt=0.001), seconds=0.2)
     data.qvel[:] = 0  # As if the ball were not moving.
     mujoco.mj_forward(model, data)
     prediction = predict_creep(model, data)
