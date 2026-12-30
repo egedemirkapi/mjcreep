@@ -9,13 +9,25 @@ a slowly varying velocity, its force is
 where B_i is the reference damping (efc_KBIP[:, 1]), R_i the regularizer (efc_R)
 and J_i the row of the constraint Jacobian. All other constraint rows (contact
 normals, limits, equalities) do have a position term and are much stiffer than
-the motion is fast, so J_n @ V = 0. Calling those rows N, the velocity solves
+the motion is fast, so J_n @ V = 0. Calling those rows N and their current
+forces f_N, the velocity solves
 
-    minimize  1/2 V' D V - w' V   subject to  N V = 0,
+    minimize  1/2 V' D V - (w + N' f_N)' V   subject to  N V = 0,
     D = J_f' diag(B / R) J_f + velocity damping of joints and actuators
 
 with w the gravity, actuator, spring and applied forces at the current state. A
 position servo needs no special case: at any instant it is a known force.
+
+"N V = 0" is read with a tolerance: contact normals that differ by less than
+about half a degree count as parallel. Across such a small tilt the soft contact
+gives way, so it does not stop the motion. It only pushes, with the force it has
+now, and that is the N' f_N term. In directions where N V = 0 holds exactly the
+term drops out.
+
+A result that changes when the tolerance is tightened hangs on small tilts.
+Some colliders report tilts that jitter from step to step, and then there is no
+steady motion to predict. Such a result is only relied on if the state already
+moves that way.
 """
 
 from dataclasses import dataclass
@@ -31,26 +43,29 @@ class CreepPrediction:
     Attributes:
         qvel: Predicted velocity, laid out as ``data.qvel``.
         cone_usage: Largest friction force over its limit, over all contacts and
-            friction loss rows. Above 1 something slides outright.
+            friction loss rows. From 1 on something slides outright.
         unresisted_load: Part of the load that neither friction nor a constraint
             resists, relative to the whole load. Above zero something falls.
-        normal_sensitivity: Relative change of the result when nearly parallel
-            contact normals are treated as parallel. A large value means the
-            number depends on very small tilts and should not be trusted.
+        normal_sensitivity: Relative change of the result when small tilts
+            between contact normals are taken as exact.
+        state_mismatch: Distance of ``data.qvel`` from the prediction, relative
+            to the prediction. It only matters if the sensitivity is large.
     """
 
     qvel: np.ndarray
     cone_usage: float
     unresisted_load: float
     normal_sensitivity: float
+    state_mismatch: float
 
     @property
     def is_creeping(self) -> bool:
         """Whether everything is held and the result can be relied on."""
         return (
-            self.cone_usage <= 1.0
+            # On the cone surface a contact slides and is no damper any more.
+            self.cone_usage < 0.999
             and self.unresisted_load < 1e-8
-            and self.normal_sensitivity < 0.05
+            and (self.normal_sensitivity < 0.05 or self.state_mismatch < 0.02)
         )
 
 
@@ -132,14 +147,16 @@ def predict_creep(
         + data.qfrc_actuator
         - data.qfrc_bias
         + viscous @ data.qvel
+        # What the normals push with now. It only acts across small tilts.
+        + constraints.T @ data.efc_force[: data.nefc][normal]
     )
 
-    qvel, residual = _solve(damping, load, constraints, normal_velocity, 1e-6)
-    # Solve again, treating normals that differ by under about half a degree as
-    # parallel. A different answer means it hangs on tilts that small.
-    loose, _ = _solve(damping, load, constraints, normal_velocity, 1e-2)
-    change = float(np.linalg.norm(loose - qvel))
-    sensitivity = _ratio(change, float(np.linalg.norm(qvel)))
+    qvel, residual = _solve(damping, load, constraints, normal_velocity, 1e-2)
+    # The same with every reported tilt taken as exact.
+    exact, _ = _solve(damping, load, constraints, normal_velocity, 1e-6)
+    speed = float(np.linalg.norm(qvel))
+    sensitivity = _ratio(float(np.linalg.norm(exact - qvel)), speed)
+    mismatch = _ratio(float(np.linalg.norm(data.qvel - qvel)), speed)
     scale = max(float(np.linalg.norm(load)), 1e-12)
     unresisted = residual / scale
 
@@ -154,7 +171,7 @@ def predict_creep(
             usage = max(usage, _ratio(np.linalg.norm(scaled), data.efc_force[row]))
     for row in np.flatnonzero(friction_loss):
         usage = max(usage, _ratio(abs(force[row]), data.efc_frictionloss[row]))
-    return CreepPrediction(qvel, usage, unresisted, sensitivity)
+    return CreepPrediction(qvel, usage, unresisted, sensitivity, mismatch)
 
 
 def _solve(

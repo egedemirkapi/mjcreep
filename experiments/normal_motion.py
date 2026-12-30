@@ -1,4 +1,4 @@
-"""Why the thin-box SO-ARM100 grasps are predicted less well.
+"""How much the rigid-normal assumption costs on a thin-box SO-ARM100 grasp.
 
 The model assumes no motion along contact normals. This script re-solves it with
 the normal motion taken from the simulation instead, leaving all else unchanged.

@@ -41,13 +41,14 @@ def test_pinch_matches_simulation(kwargs):
     np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
 
 
-def test_cylinder_is_right_or_reported():
-    # Before MuJoCo 4.x the collider tilts these normals by 0.001 rad.
-    model, data = pinch(shape="cylinder")
-    if predict_creep(model, data).is_creeping:
-        measured = measure_velocity(model, data)
-        predicted = object_velocity(model, data)
-        np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
+def test_jittering_tilts_of_a_settled_cylinder():
+    # Before MuJoCo 4.x the collider tilts some of these normals by 0.001 rad,
+    # although the pad faces are flat. The grasp needs 2 s to settle there.
+    model, data = pinch(shape="cylinder", settle=3.0)
+    assert predict_creep(model, data).is_creeping
+    predicted = object_velocity(model, data)
+    measured = measure_velocity(model, data)
+    np.testing.assert_allclose(predicted, measured, rtol=1e-3, atol=1e-9)
 
 
 def test_speed_is_inverse_in_impratio():
@@ -131,6 +132,26 @@ def test_sliding_is_reported():
     assert not prediction.is_creeping
 
 
+def test_sliding_on_the_cone_surface_is_reported():
+    # Too heavy for this squeeze. Sliding raises the normal force until the
+    # friction limit equals the load, so the usage is 1 to within rounding.
+    model, data = pinch(
+        shape="sphere",
+        mass=0.123,
+        squeeze=0.00096,
+        impratio=24,
+        timeconst=0.05,
+        settle=0.3,
+    )
+    prediction = predict_creep(model, data)
+    predicted = object_velocity(model, data)
+    assert np.linalg.norm(measure_velocity(model, data)) > 10 * np.linalg.norm(
+        predicted
+    )
+    assert prediction.cone_usage > 0.999
+    assert not prediction.is_creeping
+
+
 def test_load_above_friction_loss_is_reported():
     xml = """
     <mujoco><option gravity="0 0 0" cone="elliptic"/><worldbody>
@@ -142,17 +163,33 @@ def test_load_above_friction_loss_is_reported():
     assert not prediction.is_creeping
 
 
-def test_result_hanging_on_tiny_normal_tilts_is_reported():
-    # A ball wedged between two walls that are 0.001 rad from parallel.
-    xml = """
-    <mujoco><option cone="elliptic"/><worldbody>
-      <geom type="plane" pos="-0.099 0 0" zaxis="1 0 0.001" size="1 1 0.1"/>
-      <geom type="plane" pos="0.099 0 0" zaxis="-1 0 0.001" size="1 1 0.1"/>
-      <body><freejoint/><geom size="0.1" mass="0.1"/></body>
-    </worldbody></mujoco>
-    """
-    prediction = predict_creep(*settle(xml, seconds=0.2))
+# A ball wedged between two walls that are 0.001 rad from parallel.
+_WEDGE = """
+<mujoco><option cone="elliptic"/><worldbody>
+  <geom type="plane" pos="-0.099 0 0" zaxis="1 0 0.001" size="1 1 0.1"/>
+  <geom type="plane" pos="0.099 0 0" zaxis="-1 0 0.001" size="1 1 0.1"/>
+  <body name="object"><freejoint/><geom size="0.1" mass="0.1"/></body>
+</worldbody></mujoco>
+"""
+
+
+def test_soft_contacts_give_way_across_a_tiny_tilt():
+    # Taken as rigid, these walls would hold the ball. In the simulation it slides.
+    model, data = settle(_WEDGE, seconds=0.2)
+    prediction = predict_creep(model, data)
+    assert prediction.is_creeping
     assert prediction.normal_sensitivity > 0.05
+    predicted = object_velocity(model, data)
+    measured = measure_velocity(model, data)
+    np.testing.assert_allclose(predicted, measured, rtol=0.01, atol=1e-9)
+
+
+def test_tilt_dependent_result_needs_the_state_to_agree():
+    model, data = settle(_WEDGE, seconds=0.2)
+    data.qvel[:] = 0  # As if the ball were not moving.
+    mujoco.mj_forward(model, data)
+    prediction = predict_creep(model, data)
+    assert prediction.state_mismatch > 0.5
     assert not prediction.is_creeping
 
 

@@ -1,6 +1,6 @@
 """Creep of a box held by the MuJoCo Menagerie SO-ARM100 gripper.
 
-Usage: python experiments/so_arm100.py path/to/mujoco_menagerie/trs_so_arm100
+Usage: python experiments/so_arm100.py path/to/mujoco_menagerie/trs_so_arm100 [dt]
 
 The arm is posed, a box is placed between the finger pads, gravity is switched on
 after the jaw has closed, and the predicted creep is compared with simulation.
@@ -21,6 +21,7 @@ def build(arm_dir: Path, mass: float, half_width: float, **option) -> mujoco.MjM
     spec = mujoco.MjSpec.from_file(str(arm_dir / "so_arm100.xml"))
     spec.option.cone = mujoco.mjtCone.mjCONE_ELLIPTIC
     spec.option.impratio = option.get("impratio", 10)
+    spec.option.timestep = option.get("timestep", spec.option.timestep)
     model = spec.compile()
 
     # Midpoint of the two third pads, in the posed arm with the jaw nearly shut.
@@ -72,6 +73,7 @@ def in_jaw_frame(data: mujoco.MjData) -> np.ndarray:
 
 def main() -> None:
     arm_dir = Path(sys.argv[1])
+    option = {"timestep": float(sys.argv[2])} if len(sys.argv) > 2 else {}
     print(
         f"{'case':22} {'contacts':>8} {'predicted':>10} {'simulated':>10} "
         f"{'error %':>8}  usage unresisted jaw_Nm  (um/s)"
@@ -83,7 +85,7 @@ def main() -> None:
         for i in (1, 10, 100)
     ]
     for name, mass, width, impratio in cases:
-        model = build(arm_dir, mass, width, impratio=impratio)
+        model = build(arm_dir, mass, width, impratio=impratio, **option)
         data = grasp(model)
         prediction = predict_creep(model, data)
         dof = model.joint(model.body("object").jntadr[0]).dofadr[0]

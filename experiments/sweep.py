@@ -22,7 +22,8 @@ def main() -> None:
     print("case                predicted um/s  simulated um/s  error % usage")
     errors = []
     for name, kwargs in CASES.items():
-        model, data = pinch(**kwargs)
+        # The cylinder needs 2 s to settle on MuJoCo 3.8.1.
+        model, data = pinch(settle=3.0, **kwargs)
         prediction = predict_creep(model, data)
         dof = model.joint(model.body("object").jntadr[0]).dofadr[0]
         speed = float(np.linalg.norm(prediction.qvel[dof : dof + 3]))
